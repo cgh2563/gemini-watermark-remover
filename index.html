@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gemini Watermark Remover</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #08080c;
+  --surface: #111118;
+  --surface2: #1a1a24;
+  --border: #252530;
+  --text: #e4e2dd;
+  --text2: #8a8a9a;
+  --accent: #5b7fff;
+  --accent2: #818cf8;
+  --green: #34d399;
+  --yellow: #fbbf24;
+  --red: #f87171;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Noto Sans KR', -apple-system, sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 200px;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.container { max-width: 880px; margin: 0 auto; padding: 48px 28px 60px; }
+
+.header { text-align: center; margin-bottom: 40px; animation: fadeDown 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.header .icon {
+  width: 56px; height: 56px; border-radius: 16px;
+  background: linear-gradient(135deg, var(--accent), #a78bfa);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 26px; margin-bottom: 20px;
+  box-shadow: 0 8px 32px rgba(91, 127, 255, 0.25);
+}
+.header h1 {
+  font-size: 28px; font-weight: 800; letter-spacing: -0.03em; margin-bottom: 8px;
+  background: linear-gradient(135deg, #fff 40%, var(--text2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.header p { color: var(--text2); font-size: 14px; line-height: 1.6; }
+
+.engine-status {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: 14px; padding: 6px 14px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 100px; font-size: 12px; color: var(--text2);
+}
+.engine-status .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--yellow); animation: pulse 1.4s ease-in-out infinite;
+}
+.engine-status.ready .dot { background: var(--green); animation: none; }
+
+.drop-zone {
+  border: 2px dashed var(--border); border-radius: 20px;
+  padding: 56px 32px; text-align: center; cursor: pointer;
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative; overflow: hidden;
+  animation: fadeUp 0.6s 0.1s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.drop-zone.disabled { opacity: 0.5; cursor: not-allowed; }
+.drop-zone:not(.disabled):hover { border-color: var(--accent); background: rgba(91, 127, 255, 0.03); }
+.drop-zone.dragover { border-color: var(--accent); background: rgba(91, 127, 255, 0.06); transform: scale(1.01); box-shadow: 0 0 40px rgba(91, 127, 255, 0.1); }
+.drop-zone .emoji { font-size: 36px; margin-bottom: 14px; }
+.drop-zone h3 { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.drop-zone span { font-size: 12px; color: var(--text2); }
+.drop-zone input { display: none; }
+
+.progress-bar { margin-top: 24px; display: none; animation: fadeUp 0.3s; }
+.progress-bar.active { display: block; }
+.progress-track { height: 4px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+.progress-fill {
+  height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2));
+  border-radius: 4px; transition: width 0.3s ease; width: 0%;
+}
+.progress-text {
+  display: flex; justify-content: space-between;
+  margin-top: 8px; font-size: 12px; color: var(--text2);
+}
+
+.toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 32px 0 16px; animation: fadeUp 0.4s 0.15s both;
+}
+.toolbar .count { font-size: 13px; font-weight: 600; color: var(--text2); }
+.toolbar .actions { display: flex; gap: 8px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 9px 18px; border-radius: 10px; border: none;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: all 0.2s; font-family: inherit;
+}
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: #4a6fee; box-shadow: 0 4px 16px rgba(91,127,255,0.3); }
+.btn-ghost { background: transparent; color: var(--text2); border: 1px solid var(--border); }
+.btn-ghost:hover { color: var(--text); border-color: #444; }
+.btn-sm { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; overflow: hidden;
+  animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 0.2s;
+}
+.card:hover { border-color: #333; }
+
+.card-img { position: relative; cursor: pointer; overflow: hidden; background: #0a0a10; }
+.card-img img { display: block; width: 100%; height: 190px; object-fit: cover; transition: opacity 0.25s; }
+.card-img .tag {
+  position: absolute; bottom: 8px; left: 8px;
+  padding: 3px 9px; border-radius: 6px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.04em; color: #fff;
+}
+.card-img .tag.clean { background: rgba(52, 211, 153, 0.85); }
+.card-img .tag.original { background: rgba(248, 113, 113, 0.85); }
+.card-img .hint {
+  position: absolute; bottom: 8px; right: 8px;
+  padding: 3px 8px; border-radius: 6px;
+  background: rgba(0,0,0,0.55); font-size: 10px; color: #aaa;
+}
+
+.card-info { padding: 11px 13px; }
+.card-info .row { display: flex; align-items: center; justify-content: space-between; }
+.card-info .name {
+  font-size: 12px; font-weight: 600; color: #ccc;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 100px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+}
+.badge.ok { background: rgba(52,211,153,0.12); color: var(--green); }
+.badge.warn { background: rgba(251,191,36,0.12); color: var(--yellow); }
+.card-info .meta { font-size: 11px; color: var(--text2); margin-top: 6px; }
+.card-info .btns { display: flex; gap: 4px; margin-top: 6px; }
+.icon-btn {
+  width: 30px; height: 30px; border-radius: 7px; border: none;
+  background: rgba(255,255,255,0.04); color: var(--text2);
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s;
+}
+.icon-btn:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+.icon-btn.dl:hover { color: var(--accent); }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeDown { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+.results-area:not(.has-items) .toolbar,
+.results-area:not(.has-items) .grid { display: none; }
+
+.footer {
+  text-align: center; margin-top: 48px; padding-top: 24px;
+  border-top: 1px solid var(--border); font-size: 11px; color: #444;
+}
+.footer a { color: var(--text2); text-decoration: none; }
+.footer a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <div class="icon">✦</div>
+    <h1>Gemini Watermark Remover</h1>
+    <p>이미지를 드래그하여 놓으면 자동으로 워터마크를 감지하고 제거합니다<br>
+    <span style="font-size:11px; opacity:0.7">모든 처리는 브라우저 안에서 — 이미지가 외부로 전송되지 않습니다</span></p>
+    <div class="engine-status" id="engineStatus">
+      <span class="dot"></span>
+      <span id="engineStatusText">엔진 로딩 중...</span>
+    </div>
+  </div>
+
+  <div class="drop-zone disabled" id="dropZone">
+    <div class="emoji">🖼️</div>
+    <h3>이미지를 여기에 드래그하거나 클릭하여 선택</h3>
+    <span>PNG, JPG, WebP — 여러 파일 동시 처리 가능</span>
+    <input type="file" id="fileInput" accept="image/*" multiple>
+  </div>
+
+  <div class="progress-bar" id="progressBar">
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <div class="progress-text">
+      <span id="progressLabel">처리 중...</span>
+      <span id="progressCount">0 / 0</span>
+    </div>
+  </div>
+
+  <div class="results-area" id="resultsArea">
+    <div class="toolbar">
+      <span class="count" id="resultCount"></span>
+      <div class="actions">
+        <button class="btn btn-ghost btn-sm" onclick="clearAll()">전체 삭제</button>
+        <button class="btn btn-primary btn-sm" onclick="downloadAll()">↓ 전체 다운로드</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="footer">
+    Gemini Watermark Remover · 100% 클라이언트 사이드 · OpenCV.js 기반
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+// OpenCV.js 로딩
+// ════════════════════════════════════════════════════════════
+var Module = {
+  onRuntimeInitialized() {
+    document.getElementById('engineStatus').classList.add('ready');
+    document.getElementById('engineStatusText').textContent = '엔진 준비 완료';
+    document.getElementById('dropZone').classList.remove('disabled');
+  }
+};
+</script>
+<script async src="https://docs.opencv.org/4.x/opencv.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<script>
+// ════════════════════════════════════════════════════════════
+// 워터마크 제거 엔진 (OpenCV.js 포팅 + 품질 개선)
+// ════════════════════════════════════════════════════════════
+
+function computeMedian(mat) {
+  const arr = Array.from(mat.data);
+  arr.sort((a, b) => a - b);
+  return arr[Math.floor(arr.length / 2)];
+}
+
+function scoreStarShape(contour) {
+  const area = cv.contourArea(contour);
+  if (area < 50) return 0;
+  const r = cv.boundingRect(contour);
+  if (r.width === 0 || r.height === 0) return 0;
+
+  const ar = Math.min(r.width, r.height) / Math.max(r.width, r.height);
+  const aspectScore = Math.max(0, 1 - Math.abs(ar - 1) * 5);
+
+  const hull = new cv.Mat();
+  cv.convexHull(contour, hull, false, true);
+  const hullArea = cv.contourArea(hull);
+  hull.delete();
+  const solidity = hullArea > 0 ? area / hullArea : 0;
+  let solidityScore;
+  if (solidity >= 0.40 && solidity <= 0.75) {
+    solidityScore = 1 - Math.abs(solidity - 0.575) * 4;
+  } else {
+    solidityScore = Math.max(0, 0.3 - Math.abs(solidity - 0.575) * 2);
+  }
+
+  const perimeter = cv.arcLength(contour, true);
+  const circularity = perimeter > 0 ? (4 * Math.PI * area) / (perimeter * perimeter) : 0;
+  let circScore = 0;
+  if (circularity >= 0.20 && circularity <= 0.60) {
+    circScore = 1 - Math.abs(circularity - 0.40) * 3;
+  }
+
+  let defectScore = 0;
+  try {
+    const hullIdx = new cv.Mat();
+    cv.convexHull(contour, hullIdx, false, false);
+    if (hullIdx.rows > 3 && contour.rows > 3) {
+      const defects = new cv.Mat();
+      cv.convexityDefects(contour, hullIdx, defects);
+      let significant = 0;
+      const threshold = Math.max(r.width, r.height) * 0.08;
+      for (let i = 0; i < defects.rows; i++) {
+        const depth = defects.data32S[i * 4 + 3] / 256.0;
+        if (depth > threshold) significant++;
+      }
+      if (significant >= 2 && significant <= 8) {
+        defectScore = Math.max(0, 1 - Math.abs(significant - 4) * 0.2);
+      }
+      defects.delete();
+    }
+    hullIdx.delete();
+  } catch (e) {}
+
+  return aspectScore * 0.30 + solidityScore * 0.25 + circScore * 0.20 + defectScore * 0.25;
+}
+
+function findWatermarkStar(grayRoi, region_w, region_h) {
+  const median = computeMedian(grayRoi);
+  let bestContour = null;
+  let bestScore = 0;
+
+  // 상대 임계값(median 기준) + 절대 임계값(흰색 워터마크 직접 검출)을 모두 시도
+  // → 어두운 배경에서는 상대값이, 밝은 배경에서는 절대값이 잘 잡힘
+  const relative = [10, 15, 20, 25, 35, 45, 55].map((o) => Math.max(median + o, 60));
+  const absolute = [225, 235, 245];
+  const thresholds = [...new Set([...relative, ...absolute])].filter((t) => t <= 252);
+
+  for (const thresh of thresholds) {
+
+    const binary = new cv.Mat();
+    cv.threshold(grayRoi, binary, thresh, 255, cv.THRESH_BINARY);
+    const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+    cv.morphologyEx(binary, binary, cv.MORPH_OPEN, kernel);
+    cv.morphologyEx(binary, binary, cv.MORPH_CLOSE, kernel, new cv.Point(-1, -1), 2);
+    kernel.delete();
+
+    const contours = new cv.MatVector();
+    const hierarchy = new cv.Mat();
+    cv.findContours(binary, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    binary.delete();
+    hierarchy.delete();
+
+    const minArea = Math.max(80, region_w * region_h * 0.005);
+    const maxArea = region_w * region_h * 0.5;
+
+    for (let i = 0; i < contours.size(); i++) {
+      const c = contours.get(i);
+      const area = cv.contourArea(c);
+      if (area < minArea || area > maxArea) {
+        c.delete();
+        continue;
+      }
+      const score = scoreStarShape(c);
+      if (score > bestScore) {
+        if (bestContour) bestContour.delete();
+        bestContour = c.clone();
+        bestScore = score;
+      }
+      c.delete();
+    }
+    contours.delete();
+  }
+
+  if (bestScore < 0.30) {
+    if (bestContour) bestContour.delete();
+    return { contour: null, score: bestScore };
+  }
+  return { contour: bestContour, score: bestScore };
+}
+
+function processImage(imgElement, filename) {
+  const src = cv.imread(imgElement);
+  const img = new cv.Mat();
+  cv.cvtColor(src, img, cv.COLOR_RGBA2BGR);
+  src.delete();
+
+  const h = img.rows, w = img.cols;
+  const region_w = Math.min(Math.floor(w * 0.18), 350);
+  const region_h = Math.min(Math.floor(h * 0.18), 300);
+  const rx = w - region_w;
+  const ry = h - region_h;
+
+  const roiRect = new cv.Rect(rx, ry, region_w, region_h);
+  const roi = img.roi(roiRect);
+  const grayRoi = new cv.Mat();
+  cv.cvtColor(roi, grayRoi, cv.COLOR_BGR2GRAY);
+  roi.delete();
+
+  const { contour, score } = findWatermarkStar(grayRoi, region_w, region_h);
+
+  if (!contour) {
+    grayRoi.delete();
+    return { mat: img, found: false, message: `워터마크 미감지 (점수 ${score.toFixed(2)})` };
+  }
+
+  // ── 1. 컨투어 기반 초기 마스크 ──
+  const mask = cv.Mat.zeros(h, w, cv.CV_8UC1);
+  const offsetData = new Int32Array(contour.data32S.length);
+  for (let i = 0; i < contour.data32S.length; i += 2) {
+    offsetData[i] = contour.data32S[i] + rx;
+    offsetData[i + 1] = contour.data32S[i + 1] + ry;
+  }
+  const offsetContour = cv.matFromArray(contour.rows, 1, cv.CV_32SC2, offsetData);
+  const contourVec = new cv.MatVector();
+  contourVec.push_back(offsetContour);
+  cv.drawContours(mask, contourVec, -1, new cv.Scalar(255), -1);
+  contourVec.delete();
+  offsetContour.delete();
+
+  // ── 2. 마스크 정교화: bbox 패딩 영역에서 밝은 픽셀 추가 흡수 ──
+  // (별의 가는 끝부분과 안티-앨리어싱 픽셀까지 빠짐없이 마스킹)
+  const bbox = cv.boundingRect(contour);
+  contour.delete();
+  const pad = Math.max(8, Math.floor(Math.max(bbox.width, bbox.height) * 0.35));
+  const bx = Math.max(0, bbox.x - pad);
+  const by = Math.max(0, bbox.y - pad);
+  const bw = Math.min(region_w - bx, bbox.width + pad * 2);
+  const bh = Math.min(region_h - by, bbox.height + pad * 2);
+
+  if (bw > 0 && bh > 0) {
+    const subRoi = grayRoi.roi(new cv.Rect(bx, by, bw, bh));
+    const subMedian = computeMedian(subRoi);
+    const brightMask = new cv.Mat();
+    cv.threshold(subRoi, brightMask, Math.max(subMedian + 18, 60), 255, cv.THRESH_BINARY);
+    // 작은 구멍 닫고 노이즈 제거
+    const k2 = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3));
+    cv.morphologyEx(brightMask, brightMask, cv.MORPH_CLOSE, k2);
+    k2.delete();
+
+    // 전체 마스크에 OR
+    for (let yy = 0; yy < bh; yy++) {
+      const rowOffset = (ry + by + yy) * w;
+      for (let xx = 0; xx < bw; xx++) {
+        if (brightMask.ucharPtr(yy, xx)[0] > 0) {
+          mask.data[rowOffset + rx + bx + xx] = 255;
+        }
+      }
+    }
+    subRoi.delete();
+    brightMask.delete();
+  }
+  grayRoi.delete();
+
+  // ── 3. 타원 커널로 넉넉한 dilation (자연스러운 가장자리) ──
+  const dilateSize = Math.max(9, Math.floor(Math.max(bbox.width, bbox.height) * 0.14) | 1);
+  const kernel = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(dilateSize, dilateSize));
+  cv.dilate(mask, mask, kernel, new cv.Point(-1, -1), 2);
+  kernel.delete();
+
+  // ── 4. NS 인페인팅 (TELEA보다 부드러운 영역에 자연스러움) + 큰 반경 ──
+  const inpaintRadius = Math.max(15, dilateSize * 2);
+  const result = new cv.Mat();
+  cv.inpaint(img, mask, result, inpaintRadius, cv.INPAINT_NS);
+
+  mask.delete();
+  img.delete();
+
+  return { mat: result, found: true, message: '워터마크 제거 완료' };
+}
+
+function matToBlob(bgrMat, filename) {
+  return new Promise((resolve) => {
+    const rgba = new cv.Mat();
+    cv.cvtColor(bgrMat, rgba, cv.COLOR_BGR2RGBA);
+    const canvas = document.createElement('canvas');
+    canvas.width = rgba.cols;
+    canvas.height = rgba.rows;
+    cv.imshow(canvas, rgba);
+    rgba.delete();
+
+    const ext = (filename.split('.').pop() || '').toLowerCase();
+    const isJpeg = ext === 'jpg' || ext === 'jpeg';
+    canvas.toBlob(
+      (blob) => resolve(blob),
+      isJpeg ? 'image/jpeg' : 'image/png',
+      isJpeg ? 0.95 : undefined
+    );
+  });
+}
+
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, url });
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+// ════════════════════════════════════════════════════════════
+// UI
+// ════════════════════════════════════════════════════════════
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const grid = document.getElementById('grid');
+const resultsArea = document.getElementById('resultsArea');
+const progressBar = document.getElementById('progressBar');
+const progressFill = document.getElementById('progressFill');
+const progressLabel = document.getElementById('progressLabel');
+const progressCount = document.getElementById('progressCount');
+const resultCount = document.getElementById('resultCount');
+
+let items = [];
+
+dropZone.addEventListener('click', () => {
+  if (!dropZone.classList.contains('disabled')) fileInput.click();
+});
+dropZone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (!dropZone.classList.contains('disabled')) dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (!dropZone.classList.contains('disabled')) handleFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+async function handleFiles(files) {
+  const imageFiles = [...files].filter((f) => f.type.startsWith('image/'));
+  if (!imageFiles.length) return;
+
+  progressBar.classList.add('active');
+  progressFill.style.width = '0%';
+
+  for (let i = 0; i < imageFiles.length; i++) {
+    const file = imageFiles[i];
+    progressLabel.textContent = file.name;
+    progressCount.textContent = i + 1 + ' / ' + imageFiles.length;
+    progressFill.style.width = ((i + 1) / imageFiles.length) * 100 + '%';
+
+    try {
+      const { img, url: originalUrl } = await loadImageElement(file);
+      // 다음 프레임으로 양보 → UI 멈춤 방지
+      await new Promise((r) => setTimeout(r, 0));
+
+      const { mat, found, message } = processImage(img, file.name);
+      const blob = await matToBlob(mat, file.name);
+      mat.delete();
+
+      const blobUrl = URL.createObjectURL(blob);
+      items.push({
+        name: file.name,
+        resultName: file.name.replace(/(\.[^.]+)$/, '_clean$1'),
+        found,
+        message,
+        originalUrl,
+        previewUrl: blobUrl,
+        downloadUrl: blobUrl,
+        blob,
+        size: blob.size,
+      });
+    } catch (err) {
+      console.error('처리 실패:', file.name, err);
+    }
+  }
+
+  progressBar.classList.remove('active');
+  fileInput.value = '';
+  renderGrid();
+}
+
+function renderGrid() {
+  resultsArea.classList.toggle('has-items', items.length > 0);
+  resultCount.textContent = items.length + '개 이미지 처리 완료';
+
+  grid.innerHTML = '';
+  items.forEach((item, idx) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.animationDelay = idx * 0.06 + 's';
+
+    const sizeStr =
+      item.size < 1048576
+        ? (item.size / 1024).toFixed(1) + ' KB'
+        : (item.size / 1048576).toFixed(1) + ' MB';
+
+    card.innerHTML = `
+      <div class="card-img" data-orig="${item.originalUrl}" data-clean="${item.previewUrl}">
+        <img src="${item.previewUrl}" alt="">
+        <span class="tag clean">제거됨</span>
+        <span class="hint">클릭하여 비교</span>
+      </div>
+      <div class="card-info">
+        <div class="row">
+          <span class="name" title="${item.name}">${item.name}</span>
+          <span class="badge ${item.found ? 'ok' : 'warn'}">
+            <span style="font-size:7px">●</span>
+            ${item.found ? '감지 완료' : '미감지'}
+          </span>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="meta">${sizeStr}</span>
+          <div class="btns">
+            <button class="icon-btn remove-btn" data-idx="${idx}" title="삭제">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+            <a href="${item.downloadUrl}" download="${item.resultName}" class="icon-btn dl" title="다운로드">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+
+  grid.querySelectorAll('.card-img').forEach((el) => {
+    el.addEventListener('click', () => {
+      const img = el.querySelector('img');
+      const tag = el.querySelector('.tag');
+      const isClean = tag.classList.contains('clean');
+      if (isClean) {
+        img.src = el.dataset.orig;
+        tag.textContent = '원본';
+        tag.className = 'tag original';
+      } else {
+        img.src = el.dataset.clean;
+        tag.textContent = '제거됨';
+        tag.className = 'tag clean';
+      }
+    });
+  });
+
+  grid.querySelectorAll('.remove-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeItem(parseInt(btn.dataset.idx));
+    });
+  });
+}
+
+function removeItem(idx) {
+  items.splice(idx, 1);
+  renderGrid();
+}
+
+function clearAll() {
+  items = [];
+  renderGrid();
+}
+
+async function downloadAll() {
+  if (!items.length) return;
+
+  if (items.length === 1) {
+    const a = document.createElement('a');
+    a.href = items[0].downloadUrl;
+    a.download = items[0].resultName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+
+  const zip = new JSZip();
+  const usedNames = new Set();
+  for (const item of items) {
+    let name = item.resultName;
+    if (usedNames.has(name)) {
+      const dot = name.lastIndexOf('.');
+      const base = dot >= 0 ? name.slice(0, dot) : name;
+      const ext = dot >= 0 ? name.slice(dot) : '';
+      let i = 2;
+      while (usedNames.has(`${base}_${i}${ext}`)) i++;
+      name = `${base}_${i}${ext}`;
+    }
+    usedNames.add(name);
+    zip.file(name, item.blob);
+  }
+
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(zipBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'gemini_watermark_removed.zip';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+</script>
+
+</body>
+</html>
